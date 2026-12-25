@@ -23,6 +23,7 @@ class ThreeBackground {
 
     this.particles = null;
     this.lights = [];
+    this.isPaused = Boolean(document.getElementById('card-overlay'));
 
     this.init();
   }
@@ -31,7 +32,10 @@ class ThreeBackground {
     this.createLights();
     this.createParticles();
     this.setupEvents();
-    this.animate();
+    this.renderer.render(this.scene, this.camera);
+    if (!this.isPaused) {
+      this.animate();
+    }
   }
 
   createLights() {
@@ -126,6 +130,13 @@ class ThreeBackground {
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    });
+
+    window.addEventListener('intro:start-bg', () => {
+      if (this.isPaused) {
+        this.isPaused = false;
+        this.animate();
+      }
     });
 
     window.addEventListener('scroll', () => {

@@ -9,18 +9,31 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let introTimeout;
     let fadeOutTimeout;
+    let cleanupTimeout;
     let isIntroFinished = false;
+    let isCardInteractive = false;
+    let cardTiltRaf = null;
 
     function finishIntro() {
         if (isIntroFinished) return;
         isIntroFinished = true;
 
-        // Clear any pending timeouts
+        // Clear any pending timeouts / rAF
         clearTimeout(introTimeout);
         clearTimeout(fadeOutTimeout);
+        clearTimeout(cleanupTimeout);
+        if (cardTiltRaf) {
+            cancelAnimationFrame(cardTiltRaf);
+            cardTiltRaf = null;
+        }
+
+        // Resume Three.js background right as the card begins exiting
+        window.dispatchEvent(new Event('intro:start-bg'));
 
         // Stage 1: Card flies off-screen
         if (introCard) {
+            introCard.classList.remove('interactive');
+            introCard.style.transform = '';
             introCard.classList.add('vanish');
         }
 
@@ -31,14 +44,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             // Enable scrolling on body once intro is done
             document.body.style.overflowY = '';
-        }, 600);
+
+            // Remove overlay from compositor tree after transition completes
+            cleanupTimeout = setTimeout(() => {
+                if (cardOverlay) {
+                    cardOverlay.style.display = 'none';
+                }
+            }, 700);
+        }, 350);
     }
 
     // Lock scrolling on page load while intro runs
     document.body.style.overflowY = 'hidden';
 
-    // Auto-vanish after 3 seconds
-    introTimeout = setTimeout(finishIntro, 3000);
+    // Auto-vanish after 2.8 seconds
+    introTimeout = setTimeout(finishIntro, 2800);
 
     // Skip Button Event
     if (skipCardBtn) {
@@ -48,27 +68,36 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // 3D Parallax Tilt Effect on Intro Card
+    // 3D Parallax Tilt Effect on Intro Card (only after throw-in settles, rAF-throttled)
     if (cardOverlay && introCard) {
+        introCard.addEventListener('animationend', (e) => {
+            if (e.animationName === 'cardThrowIn' && !isIntroFinished) {
+                isCardInteractive = true;
+                introCard.classList.add('interactive');
+            }
+        });
+
         cardOverlay.addEventListener('mousemove', (e) => {
-            if (isIntroFinished) return;
+            if (isIntroFinished || !isCardInteractive || cardTiltRaf) return;
+            const clientX = e.clientX;
+            const clientY = e.clientY;
+            cardTiltRaf = requestAnimationFrame(() => {
+                cardTiltRaf = null;
+                if (isIntroFinished) return;
+                const overlayRect = cardOverlay.getBoundingClientRect();
+                const x = clientX - overlayRect.left - overlayRect.width / 2;
+                const y = clientY - overlayRect.top - overlayRect.height / 2;
 
-            const overlayRect = cardOverlay.getBoundingClientRect();
-            // Mouse position relative to the viewport center
-            const x = e.clientX - overlayRect.left - overlayRect.width / 2;
-            const y = e.clientY - overlayRect.top - overlayRect.height / 2;
+                const rotateX = -(y / (overlayRect.height / 2)) * 12;
+                const rotateY = (x / (overlayRect.width / 2)) * 12;
 
-            // Calculate tilt degrees (subtle rotation)
-            const rotateX = -(y / (overlayRect.height / 2)) * 15; // max 15deg
-            const rotateY = (x / (overlayRect.width / 2)) * 15; // max 15deg
-
-            // Apply transform
-            introCard.style.transform = `perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`;
+                introCard.style.transform = `translate3d(0, 0, 0) rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg) scale3d(1.02, 1.02, 1.02)`;
+            });
         });
 
         cardOverlay.addEventListener('mouseleave', () => {
-            if (isIntroFinished) return;
-            introCard.style.transform = `perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)`;
+            if (isIntroFinished || !isCardInteractive) return;
+            introCard.style.transform = `translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)`;
         });
     }
 
@@ -150,15 +179,21 @@ document.addEventListener('DOMContentLoaded', () => {
        DYNAMIC AMBIENT BLOBS (MOUSE PARALLAX)
        ========================================================================== */
     const blobs = document.querySelectorAll('.blob');
+    let blobRaf = null;
     
     window.addEventListener('mousemove', (e) => {
-        const mouseX = e.clientX / window.innerWidth - 0.5;
-        const mouseY = e.clientY / window.innerHeight - 0.5;
+        if (!isIntroFinished || blobRaf) return;
+        const clientX = e.clientX;
+        const clientY = e.clientY;
+        blobRaf = requestAnimationFrame(() => {
+            blobRaf = null;
+            const mouseX = clientX / window.innerWidth - 0.5;
+            const mouseY = clientY / window.innerHeight - 0.5;
 
-        // Move blobs slightly in opposite directions of mouse
-        blobs.forEach((blob, idx) => {
-            const speed = (idx + 1) * 20; // different speed for each blob
-            blob.style.transform = `translate(${mouseX * speed}px, ${mouseY * speed}px) scale(${1 + Math.abs(mouseX) * 0.1})`;
+            blobs.forEach((blob, idx) => {
+                const speed = (idx + 1) * 20;
+                blob.style.transform = `translate3d(${(mouseX * speed).toFixed(1)}px, ${(mouseY * speed).toFixed(1)}px, 0) scale(${(1 + Math.abs(mouseX) * 0.1).toFixed(3)})`;
+            });
         });
     });
 
